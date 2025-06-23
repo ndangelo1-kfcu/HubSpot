@@ -1,8 +1,8 @@
 # HubSpot ETL Automation
 
-This repository contains scripts to automate the extraction, transformation, and delivery of daily data files for further processing or archival. The main orchestration is handled by **HubSpotETL2.ps1**, which coordinates the execution of the ETL process using a Python script and configuration files. HubSpot ETL will run daily on vsarcu02 and drop a zip file of yesterday's EXTRACT.* files with EXTRACT.CARD masked here: \\kfcu\share\PR\MIS\ASD Area\HubSpot
+This repository contains scripts to automate the extraction, transformation, and delivery of daily data ARCU extract files for delivery to HubSpot. The main orchestration is handled by **HubSpotETL2.ps1**, which coordinates the execution of the ETL process using a Python script and configuration files. HubSpot ETL will run daily on vsarcu02 and drop a zip file of yesterday's arcu extract files with EXTRACT.CARD masked here: \\kfcu\share\PR\MIS\ASD Area\HubSpot
  
-Because extract completion time is sporadic, it will retry every 30 mins and at 8AM it will send a warning email that the files are not found but it wont fail, it will just keep retrying till after noon. If it hasnt found them by then, it will fail.
+Because extract completion time is sporadic, it will retry every 30 mins and at 8AM it will send a warning email that the files are not found but it wont fail, it will just keep retrying till 3 PM. If it hasnt found them by then, it will fail.
 
 ## Overview
 
@@ -20,10 +20,10 @@ Because extract completion time is sporadic, it will retry every 30 mins and at 
 
 3. **File Processing**:  
    - Locates source files in a dated subfolder.
-   - Copies files to a staging area.
+   - Copies EXTRACT.CARD to a staging area.
    - Masks sensitive data in `EXTRACT.CARD` files.
    - Delivers processed files to a network folder.
-   - Archives delivered files and cleans up staging.
+   - Zips the delivered files and cleans up staging.
 
 4. **Error Handling & Alerts**:  
    - If required files are missing, the script retries every 15 minutes until 3 PM.
@@ -60,7 +60,7 @@ Or specify a date:
 
 ## Notifications
 
-Alert emails are sent if the ETL process fails to find required files after 8 AM.
+Alert emails are sent if the ETL process fails to find required files after 8 AM and a failure email is sent if not found by 3PM.
 
 ---
 

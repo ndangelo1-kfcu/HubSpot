@@ -28,7 +28,7 @@ function Send-Email {
 
     $smtpServer = "mx.kfcu.org"
     $smtpFrom = "svcui@kfcu.org"
-    $smtpTo = "ndangelo@kfcu.org"
+    $smtpTo = "devprod@kfcu.org"
 
     Send-MailMessage -From $smtpFrom -To $smtpTo -Subject $Subject -Body $Body -SmtpServer $smtpServer
 }
@@ -61,8 +61,8 @@ while ($true) {
         } elseif (-not $emailSent) {
             Write-Output "Still failing after 8 AM. Sending alert email..."
             Send-Email `
-                -Subject "HubSpotETL.py Alert" `
-                -Body "HubSpotETL.py has failed to find the daily extract files by 8AM. Process will retry every 15 minutes until 3PM today."
+                -Subject "HubSpotETL Warning" `
+                -Body "Warning: HubSpotETL on VSARCU02 has failed to find the daily extract files by 8AM. Process will retry automatically."
             $emailSent = $true
         }
 
@@ -70,6 +70,10 @@ while ($true) {
             Start-Sleep -Seconds 900  # Wait 15 minutes
         } else {
             Write-Output "Reached 3 PM. Stopping retries, reporting failure."
+            Send-Email `
+                -Subject "HubSpotETL Warning" `
+                -Body "Failure: HubSpotETL on VSARCU02 has failed to find the daily extracts."
+
             exit 2
         }
     
