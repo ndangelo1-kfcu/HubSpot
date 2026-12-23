@@ -57,6 +57,15 @@ Or specify a date:
   "ProcessDate": "20250619"
 }
 ```
+Or an inclusive range of dates (each date is processed in order and produces its own zip):
+```json
+{
+  "ProcessDate": "20261103-20261117"
+}
+```
+If any date in a range is missing its files, the run stops at that date. Dates processed before it are already delivered, so fix the issue and rerun the remaining range. Every date processed in the run is exempt from the `NUM_EXTRACTS_TO_KEEP` cleanup.
+
+Set `ProcessDate` back to `"null"` after a manual run.
 
 ## Notifications
 

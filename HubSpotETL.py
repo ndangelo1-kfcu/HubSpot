@@ -21,8 +21,6 @@ os.makedirs(STAGING_FOLDER, exist_ok=True)
 if isTest:
     os.makedirs(DESTINATION_FOLDER, exist_ok=True)
 
-files = []
-
 
 def cleanup_staging_folder(staging_folder):
     try:
@@ -124,7 +122,7 @@ def copy_files_to_network(files, PROCESSDATE, source_folder, network_folder):
             logger.info(f"Copied {src_path} to {dest_path}")
         print("Files successfully copied to network folder...")
         logger.info("Files successfully copied to network folder...")
-    except:
+    except Exception as ex:
         logger.exception(f"Error copying EXTRACT.* files: {ex}")
         sys.exit(1)
         raise
@@ -240,93 +238,140 @@ def cleanup_network_folder(network_folder, PROCESSDATE):
         logger.warning(f"Zip file not found: {zip_file}")
 
 
-def keep_latest_number_of_extracts(DESTINATION_FOLDER, NUM_EXTRACTS_TO_KEEP):
-    # Regex to match filenames like 20240618.zip
-    pattern = re.compile(r"^(\d{8})\.zip$")
+def keep_latest_number_of_extracts(
+    DESTINATION_FOLDER, NUM_EXTRACTS_TO_KEEP, keep_dates=None
+):
     files = []
 
     for filename in os.listdir(DESTINATION_FOLDER):
-        match = pattern.match(filename)
-        if match:
-            date_str = match.group(1)
-            try:
-                file_date = datetime.strptime(date_str, "%Y%m%d")
-                files.append((file_date, filename))
-            except ValueError:
-                continue
+        if not filename.lower().endswith(".zip"):
+            continue
+        file_path = os.path.join(DESTINATION_FOLDER, filename)
+        if os.path.isfile(file_path):
+            files.append((os.path.getctime(file_path), filename))
 
-    # Sort files by date descending
+    # Sort files by produced time descending
     files.sort(reverse=True)
+
+    # Always keep the configured process date(s), if any were supplied
+    keep_filenames = {f"{d}.zip" for d in (keep_dates or [])}
+
     # Keep only the latest num_extracts
     for _, filename in files[NUM_EXTRACTS_TO_KEEP:]:
+        if filename in keep_filenames:
+            continue
         file_path = os.path.join(DESTINATION_FOLDER, filename)
         os.remove(file_path)
 
 
-def get_process_date():
+def parse_process_dates(value):
+    """
+    Parse a ProcessDate config value into a list of YYYYMMDD strings.
+
+    Accepts a single date ("20261103") or an inclusive range
+    ("20261103-20261117").
+    """
+    value = str(value).strip()
+    match = re.fullmatch(r"(\d{8})\s*-\s*(\d{8})", value)
+    if match:
+        start = datetime.strptime(match.group(1), "%Y%m%d").date()
+        end = datetime.strptime(match.group(2), "%Y%m%d").date()
+        if start > end:
+            raise ValueError(
+                f"ProcessDate range start {match.group(1)} is after end {match.group(2)}"
+            )
+        return [
+            (start + timedelta(days=i)).strftime("%Y%m%d")
+            for i in range((end - start).days + 1)
+        ]
+    if re.fullmatch(r"\d{8}", value):
+        datetime.strptime(value, "%Y%m%d")  # validate it is a real date
+        return [value]
+    raise ValueError(
+        f"Invalid ProcessDate '{value}'. Use YYYYMMDD or YYYYMMDD-YYYYMMDD."
+    )
+
+
+def get_process_dates():
+    """
+    Returns a list of YYYYMMDD process dates. Defaults to yesterday when
+    config.json has no ProcessDate (or "null").
+    """
     config_path = os.path.join(os.path.dirname(__file__), "config.json")
-    process_date = (datetime.now() - timedelta(days=1)).strftime("%Y%m%d")
+    default_dates = [(datetime.now() - timedelta(days=1)).strftime("%Y%m%d")]
     if os.path.exists(config_path):
         with open(config_path, "r") as f:
             try:
                 config = json.load(f)
-                if (
-                    "ProcessDate" in config
-                    and config["ProcessDate"]
-                    and str(config["ProcessDate"]).lower() != "null"
-                ):
-                    process_date = config["ProcessDate"]
             except Exception as e:
                 print(f"Warning: Could not read config.json: {e}")
-    return process_date
+                logger.warning(f"Could not read config.json: {e}")
+                return default_dates
+        value = config.get("ProcessDate")
+        if value and str(value).lower() != "null":
+            return parse_process_dates(value)
+    return default_dates
+
+
+def process_single_date(PROCESSDATE):
+    print(f"Using process date: {PROCESSDATE}")
+    logger.info(f"Using process date: {PROCESSDATE}")
+
+    # # Process the file and mask the 3rd column
+    print("Processing EXTRACT.CARD file...")
+    df = process_extract_card(PROCESSDATE)
+
+    print(df.head())  # Show a preview or continue processing as needed
+    logger.info(f"Processed data:\n{df.head()}")
+
+    # Save the processed DataFrame to CSV in the same format as the original
+    print("Saving masked card extract...")
+    save_masked_card_extract(df, STAGING_FOLDER)
+
+    # List of files to copy for this date (reset each date)
+    files = [(STAGING_FOLDER, f"EXTRACT.CARD")]
+
+    # Copy files to the network folder
+    print("Copying files to network folder...")
+    logger.info("Copying files to network folder...")
+    copy_files_to_network(files, PROCESSDATE, SOURCE_FOLDER, DESTINATION_FOLDER)
+
+    print("Zipping network folder...")
+    logger.info("Zipping network folder...")
+    zip_network_folder(DESTINATION_FOLDER, PROCESSDATE)
+
+    print("Cleaning up network folder...")
+    logger.info("Cleaning up network folder...")
+    cleanup_network_folder(DESTINATION_FOLDER, PROCESSDATE)
+
+    print("Cleaning up staging folder...")
+    logger.info("Cleaning up staging folder...")
+    cleanup_staging_folder(STAGING_FOLDER)
 
 
 # Main function
 def main(start_time):
 
     try:
-        # Define schedule
-        # today = date.today()
-        # yesterday = (today - pd.Timedelta(days=1)).strftime("%Y%m%d")
+        process_dates = get_process_dates()
+        if len(process_dates) > 1:
+            msg = (
+                f"Processing {len(process_dates)} dates: "
+                f"{process_dates[0]} through {process_dates[-1]}"
+            )
+            print(msg)
+            logger.info(msg)
 
-        PROCESSDATE = get_process_date()
-        print(f"Using process date: {PROCESSDATE}")
-        logger.info(f"Using process date: {PROCESSDATE}")
+        for PROCESSDATE in process_dates:
+            process_single_date(PROCESSDATE)
 
-        # # Process the file and mask the 3rd column
-        print("Processing EXTRACT.CARD file...")
-        df = process_extract_card(PROCESSDATE)
-
-        print(df.head())  # Show a preview or continue processing as needed
-        logger.info(f"Processed data:\n{df.head()}")
-
-        # Save the processed DataFrame to CSV in the same format as the original
-        print("Saving masked card extract...")
-        save_masked_card_extract(df, STAGING_FOLDER)
-
-        # Add the CSV file path to the list of files to copy
-        files.append((STAGING_FOLDER, f"EXTRACT.CARD"))
-
-        # Copy files to the network folder
-        print("Copying files to network folder...")
-        logger.info("Copying files to network folder...")
-        copy_files_to_network(files, PROCESSDATE, SOURCE_FOLDER, DESTINATION_FOLDER)
-
-        print("Zipping network folder...")
-        logger.info("Zipping network folder...")
-        zip_network_folder(DESTINATION_FOLDER, PROCESSDATE)
-
-        print("Cleaning up network folder...")
-        logger.info("Cleaning up network folder...")
-        cleanup_network_folder(DESTINATION_FOLDER, PROCESSDATE)
-
-        print("Cleaning up staging folder...")
-        logger.info("Cleaning up staging folder...")
-        cleanup_staging_folder(STAGING_FOLDER)
-
+        # Retention runs once at the end; every date processed this run is
+        # kept so a backfill larger than NUM_EXTRACTS_TO_KEEP isn't pruned.
         print(f"Keeping latest {NUM_EXTRACTS_TO_KEEP} extracts...")
         logger.info(f"Keeping latest {NUM_EXTRACTS_TO_KEEP} extracts...")
-        keep_latest_number_of_extracts(DESTINATION_FOLDER, NUM_EXTRACTS_TO_KEEP)
+        keep_latest_number_of_extracts(
+            DESTINATION_FOLDER, NUM_EXTRACTS_TO_KEEP, process_dates
+        )
 
     except Exception as ex:
         logger.exception(f"Error in main execution: {ex}")
